@@ -96,11 +96,11 @@ export const UsageCard: React.FC<UsageMeterProps> = ({ usage, liveSeconds, isLiv
       <div className="flex items-center justify-between text-[11px] font-mono">
         <span className="flex items-center space-x-1.5 text-slate-400">
           <Timer className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Today's practice</span>
+          <span>Today's practice time</span>
         </span>
         <span className="text-slate-200">
           {error && !usage
-            ? 'unavailable'
+            ? 'Unavailable'
             : limit === null
             ? `${formatDuration(used)} used`
             : `${formatDuration(used)} / ${formatDuration(limit)}`}
@@ -122,7 +122,7 @@ export const UsageCard: React.FC<UsageMeterProps> = ({ usage, liveSeconds, isLiv
         </span>
         <span className={tone === 'empty' ? 'text-rose-300' : undefined}>
           {limit === null
-            ? 'no daily limit'
+            ? 'No daily limit'
             : tone === 'empty'
             ? 'Daily limit reached'
             : `${formatClock(remaining ?? 0)} left today`}

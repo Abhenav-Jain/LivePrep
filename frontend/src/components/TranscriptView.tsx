@@ -32,7 +32,7 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
         <div className="flex items-center space-x-2">
           <Sparkles className="w-4 h-4 text-primary-glow" />
           <h2 className="text-sm font-semibold tracking-wide text-slate-200">
-            Live Multimodal Transcript
+            Live transcript
           </h2>
         </div>
         <span className="text-[11px] font-mono text-slate-400">
@@ -51,10 +51,10 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-slate-300">
-                Ready for Voice, Vision, or Text Input
+                Your conversation will appear here
               </p>
               <p className="text-xs text-slate-400 max-w-sm">
-                Speak into your mic, share your screen, or click a suggestion below to begin.
+                Start a call, then speak or type. You can tap a topic below to start.
               </p>
             </div>
 
@@ -63,9 +63,9 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
                 <button
                   key={i}
                   onClick={() => onSuggestedPromptClick?.(prompt)}
-                  className="text-left p-2.5 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 hover:border-primary/40 text-xs text-slate-300 transition-all hover:scale-[1.01]"
+                  className="text-left p-3 rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 hover:border-primary/40 text-xs text-slate-300 transition-colors"
                 >
-                  "{prompt}"
+                  {prompt}
                 </button>
               ))}
             </div>

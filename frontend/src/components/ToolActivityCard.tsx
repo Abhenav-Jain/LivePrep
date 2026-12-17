@@ -31,10 +31,7 @@ export const ToolActivityCard: React.FC<ToolActivityCardProps> = ({ toolCalls })
   if (toolCalls.length === 0) {
     return (
       <div className="rounded-2xl bg-surface/70 border border-slate-800/80 p-4 text-center text-xs text-slate-400">
-        <p className="font-mono">No active tool executions.</p>
-        <p className="text-[11px] text-slate-400 mt-0.5">
-          Tools (web search, notes, answer scoring, progress) run asynchronously when requested.
-        </p>
+        <p>No helper actions yet. They appear here if the coach uses one.</p>
       </div>
     );
   }
@@ -45,11 +42,11 @@ export const ToolActivityCard: React.FC<ToolActivityCardProps> = ({ toolCalls })
         <div className="flex items-center space-x-2">
           <Wrench className="w-4 h-4 text-emerald-400" />
           <h2 className="text-sm font-semibold tracking-wide text-slate-200">
-                          Coaching Tools
+            Helper actions
           </h2>
         </div>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-          {toolCalls.length} executed
+        <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          {toolCalls.length} done
         </span>
       </div>
 
@@ -74,8 +71,8 @@ export const ToolActivityCard: React.FC<ToolActivityCardProps> = ({ toolCalls })
                     <span className="font-mono text-xs font-medium text-slate-200">
                       {tool.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 block font-mono">
-                      ID: {tool.callId.slice(-8)}
+                    <span className="text-[10px] text-slate-400 block">
+                      #{tool.callId.slice(-4)}
                     </span>
                   </div>
                 </div>

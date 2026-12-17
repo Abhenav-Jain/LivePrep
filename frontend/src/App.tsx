@@ -128,12 +128,12 @@ export const App: React.FC = () => {
               <h1 className="text-sm font-extrabold tracking-wider uppercase bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-cyan-400 to-purple-400">
                 LivePrep
               </h1>
-              <span className="px-1.5 py-0.5 rounded bg-primary/20 text-primary-glow border border-primary/30 text-[10px] font-mono font-bold">
-                GEMINI 3.8 LIVE
+              <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-primary/20 text-primary-glow border border-primary/30 text-[10px] font-semibold">
+                AI voice coach
               </span>
             </div>
-            <p className="text-[10px] font-mono text-slate-400 hidden sm:block">
-              Your AI English & Communication Coach
+            <p className="text-[11px] text-slate-400 hidden sm:block">
+              Practise English by talking
             </p>
           </div>
         </div>
@@ -144,32 +144,32 @@ export const App: React.FC = () => {
             onClick={() => {
               window.location.hash = '#/';
             }}
-            className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-              !route.startsWith('#/sessions')
+            className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+              !route.startsWith('#/sessions') && !isProgressView
                 ? 'bg-primary text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Practice Call
+            Practice
           </button>
           <button
             onClick={() => {
               window.location.hash = '#/sessions';
             }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg font-medium transition-colors ${
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors ${
               route.startsWith('#/sessions')
                 ? 'bg-primary text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <History className="w-3.5 h-3.5" />
-            <span>Past Sessions</span>
+            <span>Sessions</span>
           </button>
           <button
             onClick={() => {
               window.location.hash = '#/progress';
             }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg font-medium transition-colors ${
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors ${
               isProgressView
                 ? 'bg-primary text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -180,7 +180,7 @@ export const App: React.FC = () => {
           </button>
         </nav>
 
-        <div className="flex items-center space-x-2 sm:space-x-3">
+                <div className="flex items-center space-x-2 sm:space-x-3">
           {/* Daily practice allowance: live countdown while a call is connected */}
           <UsagePill
             usage={practiceUsage.usage}
@@ -194,14 +194,12 @@ export const App: React.FC = () => {
           {!route.startsWith('#/sessions') && !isProgressView && (
             <button
               onClick={handleToggleConnect}
-              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all shadow-md ${
-                status === 'connected'
-                  ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/30'
-                  : 'bg-primary hover:bg-blue-600 text-white shadow-primary/30 animate-pulse'
-              }`}
+              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl font-semibold text-xs transition-colors shadow-md ${status === 'connected' ? 'bg-rose-600 hover:bg-rose-700 text-white' : status === 'connecting' ? 'bg-primary/70 text-white cursor-wait' : 'bg-primary hover:bg-blue-600 text-white'}`}
             >
               <Power className="w-3.5 h-3.5" />
-              <span>{status === 'connected' ? 'End Call' : 'Start Live Call'}</span>
+              <span>
+                {status === 'connected' ? 'End call' : status === 'connecting' ? 'Connecting...' : 'Start call'}
+              </span>
             </button>
           )}
 
@@ -229,8 +227,8 @@ export const App: React.FC = () => {
             }`}
             title="Acoustic Echo Shield: Prevents laptop speakers from self-interrupting the agent."
           >
-            {echoShield ? <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> : <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />}
-            <span>Echo Shield: {echoShield ? 'ON' : 'OFF'}</span>
+            {echoShield ? <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> :               <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />}
+            <span>Speaker echo: {echoShield ? 'On' : 'Off'}</span>
           </button>
 
           {/* Connection Status Badge */}
@@ -246,7 +244,9 @@ export const App: React.FC = () => {
                   : 'bg-slate-500'
               }`}
             />
-            <span className="text-slate-300 capitalize">{status}</span>
+            <span className="text-slate-200">
+              {status === 'connected' ? 'Live' : status === 'connecting' ? 'Connecting' : status === 'error' ? 'Error' : 'Not connected'}
+            </span>
           </div>
 
           {/* Settings Button */}
@@ -260,6 +260,30 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Small-screen navigation */}
+      <nav
+        aria-label="Main"
+        className="sm:hidden flex items-center gap-1 border-b border-slate-800/80 bg-surface/60 px-3 py-2 text-xs flex-shrink-0"
+      >
+        {[
+          { hash: '#/', label: 'Practice', active: !route.startsWith('#/sessions') && !isProgressView },
+          { hash: '#/sessions', label: 'Sessions', active: route.startsWith('#/sessions') },
+          { hash: '#/progress', label: 'Progress', active: isProgressView },
+        ].map((tab) => (
+          <button
+            key={tab.hash}
+            onClick={() => {
+              window.location.hash = tab.hash;
+            }}
+            className={`flex-1 px-3 py-1.5 rounded-lg font-medium transition-colors ${
+              tab.active ? 'bg-primary text-white' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Post-Call Banner (if session recently ended and has a session_id) */}
       {status === 'disconnected' && sessionId && route === '#/' && (
         <div className="bg-primary/10 border-b border-primary/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-200 z-10">
@@ -271,7 +295,7 @@ export const App: React.FC = () => {
               }}
               className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium border border-slate-700/60 transition-colors"
             >
-              Transcript
+              Read transcript
             </button>
             <button
               onClick={() => {
@@ -279,7 +303,7 @@ export const App: React.FC = () => {
               }}
               className="px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-white font-semibold transition-colors shadow-sm"
             >
-              View Report &rarr;
+              See report &rarr;
             </button>
           </div>
         </div>
@@ -384,14 +408,17 @@ export const App: React.FC = () => {
                 {/* Power / Connect Button */}
                 <button
                   onClick={handleToggleConnect}
-                  className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl font-semibold text-xs sm:text-sm transition-all shadow-lg ${
+                  disabled={status === 'connecting'}
+                  className={`flex items-center space-x-2 px-6 py-3 rounded-2xl font-semibold text-sm transition-colors shadow-lg ${
                     status === 'connected'
                       ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/30'
                       : 'bg-primary hover:bg-blue-600 text-white shadow-primary/30'
-                  }`}
+                  } ${status === 'connecting' ? 'opacity-70 cursor-wait' : ''}`}
                 >
                   <Power className="w-4 h-4" />
-                  <span>{status === 'connected' ? 'End Call' : 'Start Live Session'}</span>
+                  <span>
+                    {status === 'connected' ? 'End call' : status === 'connecting' ? 'Connecting...' : 'Start call'}
+                  </span>
                 </button>
 
                 {/* Mic Toggle */}
@@ -417,7 +444,7 @@ export const App: React.FC = () => {
                       ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-400 hover:bg-cyan-500/30 shadow-lg shadow-cyan-500/20'
                       : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white'
                   } ${status !== 'connected' ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  title={isScreenActive ? 'Stop Screen Share' : 'Share Screen with Gemini'}
+                  title={isScreenActive ? 'Stop screen share' : 'Share your screen'}
                 >
                   <Monitor className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
@@ -443,8 +470,8 @@ export const App: React.FC = () => {
                   type="text"
                   placeholder={
                     status === 'connected'
-                      ? 'Type message or speak into mic...'
-                      : 'Click "Start Live Call" above to begin...'
+                      ? 'Type a message, or just speak...'
+                      : 'Start a call above to talk or type'
                   }
                   value={inputPrompt}
                   onChange={(e) => setInputPrompt(e.target.value)}
@@ -478,10 +505,12 @@ export const App: React.FC = () => {
               />
             </div>
 
-            {/* Async Non-Blocking Tool Cards */}
-            <div className="h-56 sm:h-64 flex-shrink-0">
-              <ToolActivityCard toolCalls={toolCalls} />
-            </div>
+            {/* Async Non-Blocking Tool Cards (shown only when a tool actually runs) */}
+            {toolCalls.length > 0 && (
+              <div className="h-56 sm:h-64 flex-shrink-0">
+                <ToolActivityCard toolCalls={toolCalls} />
+              </div>
+            )}
           </section>
         </main>
       )}

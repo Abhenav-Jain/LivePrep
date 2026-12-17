@@ -41,14 +41,14 @@ export const ScreenPreview: React.FC<ScreenPreviewProps> = ({
       <div className="flex items-center justify-between px-3 py-2 bg-slate-900/80 border-b border-slate-800 text-xs">
         <div className="flex items-center space-x-2 text-cyan-400 font-medium">
           <Eye className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
-          <span>ADAPTIVE VISION ({type === 'screen' ? 'SCREEN' : 'WEBCAM'})</span>
+          <span>{type === 'screen' ? 'Screen shared' : 'Camera on'}</span>
         </div>
         <div className="flex items-center space-x-1">
           {onSnapshot && (
             <button
               onClick={handleSnapshot}
               className="p-1 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white transition-colors"
-              title="Send Instant Snapshot to Gemini"
+              title="Send a snapshot now"
             >
               {snapshotTaken ? (
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -60,7 +60,7 @@ export const ScreenPreview: React.FC<ScreenPreviewProps> = ({
           <button
             onClick={onStop}
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
-            title="Stop Vision Feed"
+            title="Stop sharing"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -77,7 +77,7 @@ export const ScreenPreview: React.FC<ScreenPreviewProps> = ({
         />
         <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 backdrop-blur border border-white/10 text-[10px] font-mono text-slate-300 flex items-center space-x-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Smart Motion Throttling (80% token savings)</span>
+          <span>Only sends frames when the screen changes</span>
         </div>
       </div>
     </div>
