@@ -204,3 +204,24 @@
 - **Decisions**: the report JSON key was renamed, not versioned, because `rubric_version` is already `v1` for old rows and the frontend reads both shapes. Audio is still not stored, so accent/pronunciation is coached live in conversation and remains unscored in the report.
 - **Follow-up (language rule)**: when the user switches to Hindi or Hinglish, the coach now stays in simple English, acknowledges the point in one English sentence, hands them the exact English sentence to repeat (or two-three words / a sentence starter if they are stuck), recasts mixed sentences fully in English and asks them to say it again - kindly, without lecturing or shame. Interview practice is only on explicit request.
 - **Needs human check**: start a call and confirm the coach asks for a topic, does not behave like an interviewer, and never asks about a job/role; switch to Hindi/Hinglish mid-call and confirm it guides you back to English with a sentence to repeat; check a report shows Clarity/Structure/Confidence; confirm an older session report still renders.
+
+## Step 12: Pronunciation check with Azure Speech (in-memory audio only)
+- **Status**: Completed (code and tests); real Azure call not tested from this workspace (no key).
+- **Why**: the report showed "pronunciation coming soon" because audio was never kept. Now the user can opt in and get a real word-level pronunciation score and a words-to-practise list.
+- **Decision (owner chose)**: Azure AI Speech Pronunciation Assessment (~$1 per audio hour, 5 free audio hours/month on the free tier) and audio deleted right after scoring (no storage, no retention job needed).
+- **Files Changed**:
+  - `backend/pronunciation.py` (new): in-memory `AudioBuffer` (capped, `take()` drops it), turn slicing from timestamps, English/Hinglish word filter, Azure Speech SDK call (unscripted, word granularity, prosody on), summary (score = average accuracy of English words, `words_to_practice` below 60 with a simple tip), never raises.
+  - `backend/models.py`, `backend/migrations/versions/b7c2e4f19a03_add_pronunciation_consent.py`: `profiles.pronunciation_consent` boolean, default false.
+  - `backend/repositories.py`: `upsert_profile` handles the flag; new `mark_report_pending` keeps the old `report_json` during a retry (so the pronunciation score survives).
+  - `backend/reports.py`: pipeline takes `audio_pcm` and `audio_offset_ms`; scores before the LLM call, then drops the audio; report gets top-level `pronunciation`, `scores.pronunciation`, and a matching note; a retry keeps an existing score; users without consent or with too-short sessions keep the off/skipped note.
+  - `backend/app.py`: `PUT /api/me/pronunciation` (`{"enabled": bool}`), `GET /api/me` profile includes the flag; `/ws/live` reads consent at session start, buffers audio only when consent is on and Azure is configured, and passes the buffer plus the turn/audio clock offset to the report job.
+  - `backend/gemini_live.py`: optional `on_audio` sink called for binary and base64 microphone audio (never breaks the call).
+  - `backend/transcript.py`: `TurnAssembler.start_monotonic` property for the clock offset.
+  - `backend/requirements.txt`: `azure-cognitiveservices-speech==1.53.1`.
+  - `frontend/src/components/SettingsModal.tsx`: "Pronunciation check" switch (default off) with a plain-English explanation that audio is kept in memory, scored, then deleted.
+  - `frontend/src/components/ReportView.tsx`: Pronunciation score bar when scored; "Words to practise" cards (word, score, tip); otherwise the off card with the note.
+  - `frontend/src/lib/api.ts`: `setPronunciationConsent`, `ReportPronunciation`, `PronunciationWord` types.
+  - `backend/.env.example`, `render.yaml`, `README.md`: `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`, `AZURE_SPEECH_LANGUAGE`, `AZURE_SPEECH_TIMEOUT_SECONDS`, `PRONUNCIATION_MAX_AUDIO_MB`.
+  - `backend/tests/test_pronunciation.py` (new): buffer cap/clear, slicing, Hinglish filter, summary, session assessment skip rules, failure notes, pipeline opt-in + retry keeps score, opt-out path, consent endpoint auth/validation.
+- **Verify**: `cd backend && .venv/bin/python -m pytest -q` (220 passed); `cd frontend && npm run build` (passed); `npm test` (17 passed).
+- **Needs human check**: add `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` to Render (and local `backend/.env`); run `alembic upgrade head`; turn on the switch in Settings; do a call; confirm the report shows a pronunciation score and words to practise; confirm with the switch off the card shows "off"; check server logs show only byte counts/ids, never audio or transcript text.

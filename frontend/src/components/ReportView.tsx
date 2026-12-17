@@ -307,16 +307,62 @@ export const ReportView: React.FC<ReportViewProps> = ({ sessionId, onBack, onOpe
                 hint={hint}
               />
             ))}
-            <div className="rounded-xl bg-slate-900/40 border border-dashed border-slate-800 p-3">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-medium text-slate-400">Pronunciation</span>
-                <span className="text-[10px] font-mono text-slate-500">soon</span>
+            {report.scores.pronunciation !== null && report.scores.pronunciation !== undefined ? (
+              <ScoreBar
+                label="Pronunciation"
+                value={report.scores.pronunciation}
+                previous={previous?.pronunciation ?? null}
+                hint="English words only"
+              />
+            ) : (
+              <div className="rounded-xl bg-slate-900/40 border border-dashed border-slate-800 p-3">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs font-medium text-slate-400">Pronunciation</span>
+                  <span className="text-[10px] font-mono text-slate-500">off</span>
+                </div>
+                <p className="mt-2 text-[10px] text-slate-500">
+                  {report.notes?.pronunciation || 'Turn on the pronunciation check in Settings before your next call.'}
+                </p>
               </div>
-              <p className="mt-2 text-[10px] text-slate-500">
-                {report.notes?.pronunciation || 'Audio-based pronunciation analysis coming soon.'}
-              </p>
-            </div>
+            )}
           </div>
+
+          {/* Pronunciation: words to practise (Step 12, only when the check was on) */}
+          {report.pronunciation?.status === 'ok' && (
+            <div className="rounded-2xl bg-surface/50 border border-slate-800/80 p-4">
+              <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-cyan-400" /> Words to practise
+              </h3>
+              {(report.pronunciation.words_to_practice?.length ?? 0) === 0 ? (
+                <p className="text-sm text-slate-400">
+                  No clear pronunciation problems were found in your English words.
+                </p>
+              ) : (
+                <>
+                  <p className="text-[11px] text-slate-500 mb-3">
+                    These English words scored below 60. Say each one slowly and clearly.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {report.pronunciation.words_to_practice!.map((w) => (
+                      <div key={w.word} className="rounded-xl bg-slate-900/60 border border-slate-800/70 p-3">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-100">{w.word}</span>
+                          <span
+                            className={`text-sm font-bold tabular-nums ${
+                              w.score >= 60 ? 'text-emerald-400' : w.score >= 40 ? 'text-amber-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {w.score}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">{w.tip}</p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Objective metrics */}
           {data.metrics && (

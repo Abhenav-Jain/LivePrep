@@ -198,12 +198,21 @@ Endpoints (all require `Authorization: Bearer <token>` and filter by the token's
 UI: `#/sessions/<id>/report` shows the overall score, five skill scores, objective metrics, strengths, grammar fixes, words to upgrade, communication feedback (clarity, structure, confidence) and the 5-step action plan; `#/progress` shows the score trend and skill averages.
 
 **Honesty rules built into the rubric**
-- `pronunciation` is always `null` with "Audio-based pronunciation analysis coming soon" (audio is not stored yet; a real score needs Step 12).
+- `pronunciation` is scored from real audio only when the user turns on the pronunciation check (Step 12, see below). Otherwise it stays `null` with "Pronunciation check is off. Turn it on in Settings before your next call."
 - The filler metric is labelled *approximate*: transcription can miss fillers.
 - Hindi/Hinglish code-switching is not penalised as a grammar error; the live coach instead guides the user back to English with simple words or a sentence to repeat, and the report can suggest the English version of the same idea.
 - Transcript and profile text are treated as untrusted data: sanitised, wrapped in delimiters, and the prompt instructs the model to ignore instructions inside them.
 
 **Setup**: run `alembic upgrade head` to create the `reports` table, and set `REPORT_MODEL` (for example `gemini-2.5-flash`). `REPORT_AUTO_GENERATE=0` disables automatic generation (used by the test suite); `REPORT_LLM_TIMEOUT_SECONDS` (default 45) bounds one model call.
+
+### Pronunciation check (Step 12)
+1. The user turns on **Pronunciation check** in Settings (`PUT /api/me/pronunciation`, stored as `profiles.pronunciation_consent`; default off).
+2. During a call with the check on, the server keeps a copy of the user's microphone PCM in memory only (capped by `PRONUNCIATION_MAX_AUDIO_MB`, default 50). Nothing is written to a database, a disk or object storage.
+3. After the call, each English user turn is cut from the buffer using the turn timestamps and scored by **Azure AI Speech Pronunciation Assessment** (`azure-cognitiveservices-speech`, unscripted, word granularity). The audio copy is then dropped.
+4. The report gets `scores.pronunciation` (0-100, average accuracy of the user's English words that also appear in the transcript) plus a `pronunciation` section with `words_to_practice` (English words below 60, worst first, with a simple tip). Hindi/Hinglish words are skipped.
+5. A rebuilt report (`POST .../report/retry`) keeps the score it already had, because the audio is gone. Too-short sessions skip the check.
+
+**Setup**: create an Azure Speech resource, then set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (for example `centralindia`) in `backend/.env` (and on Render). Optional: `AZURE_SPEECH_LANGUAGE` (default `en-US`), `AZURE_SPEECH_TIMEOUT_SECONDS` (default 60), `PRONUNCIATION_MAX_AUDIO_MB` (default 50). Cost is about $1 per audio hour; the free tier includes 5 audio hours a month. Without the key the app still works and the report card says the check is off.
 
 **Cost guards** (every live minute and every rebuild costs money)
 - `DAILY_MINUTES_LIMIT` (default 30, `0` disables): practice minutes per user per UTC day; a call over the allowance is refused with an explanation, and `GET /api/me` returns `usage {limit_minutes, used_minutes, used_seconds, remaining_minutes}`. The app shows this allowance in the header (live countdown while a call runs) and in a "Today's practice" card with the current call's timer; the frontend counts the running call itself because the server only records a session when it ends.
@@ -229,7 +238,7 @@ LivePrep is containerized and ready for zero-downtime deployment:
 ### 1. Render / Railway
 LivePrep includes [`render.yaml`](render.yaml) for automatic multi-stage Docker deployment.
 1. Connect your GitHub repository to Render / Railway.
-2. Add the environment variables: `GEMINI_API_KEY`, `GEMINI_LIVE_MODEL`, `REPORT_MODEL`, `ALLOWED_ORIGINS` (your exact https URL), `DATABASE_URL` (Supabase *Session pooler*, port 5432), `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`. Run `alembic upgrade head` once against the database.
+2. Add the environment variables: `GEMINI_API_KEY`, `GEMINI_LIVE_MODEL`, `REPORT_MODEL`, `ALLOWED_ORIGINS` (your exact https URL), `DATABASE_URL` (Supabase *Session pooler*, port 5432), `SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and for the pronunciation check `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`. Run `alembic upgrade head` once against the database.
 3. Set build to Docker. The app will automatically build the React frontend and serve both the web app and WebSockets on port `8000`!
 
 ### 2. Google Cloud Run

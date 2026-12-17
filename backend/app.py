@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from gemini_live import GeminiLiveBridge
 from transcript import TurnAssembler
@@ -36,6 +36,7 @@ from repositories import (
     seconds_used_since,
 )
 from reports import RUBRIC_VERSION, run_report_pipeline
+import pronunciation
 from tickets import TicketStore, TicketLimitError
 from ratelimit import RateLimitError, SlidingWindowLimiter
 
@@ -226,6 +227,7 @@ def _profile_to_dict(profile) -> Optional[dict]:
         "level": profile.level,
         "native_language": profile.native_language,
         "correction_style": profile.correction_style,
+        "pronunciation_consent": bool(profile.pronunciation_consent),
     }
 
 
@@ -294,6 +296,27 @@ async def update_my_profile(
         "email": user.email,
         "profile": _profile_to_dict(profile),
         "onboarding_complete": _onboarding_complete(profile),
+    }
+
+
+class PronunciationConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+
+
+@app.put("/api/me/pronunciation")
+async def update_pronunciation_consent(
+    body: PronunciationConsent,
+    user: AuthenticatedUser = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Turn the pronunciation check on or off (Step 12). Audio is never stored."""
+    profile = await upsert_profile(db, user.user_id, {"pronunciation_consent": body.enabled})
+    await db.commit()
+    return {
+        "pronunciation_consent": bool(profile.pronunciation_consent),
+        "configured": pronunciation.is_configured(),
     }
 
 
@@ -501,18 +524,31 @@ async def _close_session_record(user_id: uuid.UUID, session_id: uuid.UUID, durat
         logger.error("Could not finalize session %s: %s", session_id, type(e).__name__)
 
 
-async def _report_job(user_id: uuid.UUID, session_id: uuid.UUID) -> None:
-    """Background report generation. Never raises: the call handler must not be affected."""
+async def _report_job(
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    audio_pcm: Optional[bytes] = None,
+    audio_offset_ms: int = 0,
+) -> None:
+    """Background report generation. Never raises: the call handler must not be affected.
+
+    ``audio_pcm`` is the in-memory copy of the user's microphone audio (only when the user
+    turned on the pronunciation check). It is scored once and then dropped, never stored.
+    """
     try:
         async with REPORT_SEMAPHORE:  # many calls ending together must not stampede the model
             result = await run_report_pipeline(
                 user_id=user_id,
                 session_id=session_id,
                 session_factory=AsyncSessionLocal,
+                audio_pcm=audio_pcm,
+                audio_offset_ms=audio_offset_ms,
             )
         logger.info("Report for session %s: %s", session_id, result)
     except Exception as exc:  # noqa: BLE001
         logger.error("Report job crashed (session=%s): %s", session_id, type(exc).__name__)
+    finally:
+        audio_pcm = None  # drop the audio copy even when the job failed
 
 
 async def _recover_pending_reports() -> None:
@@ -539,14 +575,22 @@ async def _recover_pending_reports() -> None:
         _schedule_report(row["user_id"], row["session_id"])
 
 
-def _schedule_report(user_id: uuid.UUID, session_id: uuid.UUID) -> None:
+def _schedule_report(
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    audio_pcm: Optional[bytes] = None,
+    audio_offset_ms: int = 0,
+) -> None:
     """Queue report generation after a call ends (disable with REPORT_AUTO_GENERATE=0)."""
     if os.getenv("REPORT_AUTO_GENERATE", "1").strip().lower() not in {"1", "true", "yes"}:
         return
     if AsyncSessionLocal is None:
         return
     try:
-        task = asyncio.create_task(_report_job(user_id, session_id))
+        if audio_pcm is None and audio_offset_ms == 0:
+            task = asyncio.create_task(_report_job(user_id, session_id))
+        else:
+            task = asyncio.create_task(_report_job(user_id, session_id, audio_pcm, audio_offset_ms))
     except RuntimeError:  # no running loop (should not happen inside a request)
         logger.error("Could not schedule report for session %s: no event loop", session_id)
         return
@@ -633,10 +677,14 @@ async def websocket_live_endpoint(websocket: WebSocket):
         await _reject(websocket, 1011, "Session storage is not available right now. Please try again later.")
         return
 
-    # 5. Daily practice allowance. A database hiccup must never block a call: fail open.
+    # 5. Daily practice allowance and the pronunciation opt-in. A database hiccup must
+    #    never block a call: fail open, with the pronunciation check off.
+    pronunciation_consent = False
     try:
         async with AsyncSessionLocal() as db:
             usage = await _practice_usage(db, user_id)
+            profile = await get_profile(db, user_id)
+            pronunciation_consent = bool(profile and profile.pronunciation_consent)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not read today's usage for %s: %s", user_id, type(exc).__name__)
         usage = None
@@ -687,12 +735,21 @@ async def websocket_live_endpoint(websocket: WebSocket):
 
             turn_assembler = TurnAssembler(on_turn=_save_turn)
 
+            # Pronunciation check (Step 12): keep a copy of the user's mic audio in memory
+            # only when the user opted in. It is scored after the call, then dropped.
+            audio_buffer = None
+            if pronunciation_consent and pronunciation.is_configured():
+                audio_buffer = pronunciation.AudioBuffer(
+                    max_bytes=pronunciation.max_audio_bytes_from_env()
+                )
+
             bridge = GeminiLiveBridge(
                 api_key=SERVER_API_KEY,
                 model=DEFAULT_MODEL,
                 session_id=str(session_id),
                 user_id=str(user_id),
                 assembler=turn_assembler,
+                on_audio=audio_buffer.append if audio_buffer is not None else None,
             )
 
             # Notify the client which session_id was created (for linking to the report later)
@@ -749,8 +806,23 @@ async def websocket_live_endpoint(websocket: WebSocket):
                     _close_session_record(user_id, session_id, time.monotonic() - started, outcome)
                 )
                 logger.info("Session %s ended (%s)", session_id, outcome)
+                # Hand the in-memory audio copy to the report job (None when the check is off).
+                pron_audio = None
+                pron_offset_ms = 0
+                if audio_buffer is not None and len(audio_buffer) > 0:
+                    turn_start = turn_assembler.start_monotonic
+                    audio_start = audio_buffer.start_monotonic
+                    if turn_start is not None and audio_start is not None:
+                        pron_offset_ms = int((turn_start - audio_start) * 1000)
+                    pron_audio = audio_buffer.take()
+                    logger.info(
+                        "Pronunciation audio ready for session %s: %d bytes", session_id, len(pron_audio)
+                    )
                 # Generate the report after the transcript and session row are final.
-                _schedule_report(user_id, session_id)
+                if pron_audio is not None:
+                    _schedule_report(user_id, session_id, pron_audio, pron_offset_ms)
+                else:
+                    _schedule_report(user_id, session_id)
                 # Tell the client the call is over (normal closure), after the record is saved.
                 try:
                     await websocket.close(code=1000)

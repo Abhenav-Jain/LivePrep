@@ -186,6 +186,11 @@ class TurnAssembler:
     # Internal helpers
     # ------------------------------------------------------------------ #
 
+    @property
+    def start_monotonic(self) -> Optional[float]:
+        """Clock time of the first fragment (None before any fragment)."""
+        return self._start
+
     def _now_ms(self) -> int:
         t = self._clock()
         if self._start is None:

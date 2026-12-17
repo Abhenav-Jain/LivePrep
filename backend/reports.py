@@ -34,7 +34,8 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from repositories import get_profile, get_session, get_turns, upsert_report
+from repositories import get_profile, get_report, get_session, get_turns, mark_report_pending, upsert_report
+import pronunciation as pronunciation_mod
 
 logger = logging.getLogger("liveprep-reports")
 
@@ -51,7 +52,7 @@ _DEFAULT_LLM_TIMEOUT_S = 45.0
 # both the reasoning and the full JSON report.
 _MAX_OUTPUT_TOKENS = 8_192
 
-PRONUNCIATION_NOTE = "Audio-based pronunciation analysis coming soon."
+PRONUNCIATION_NOTE = pronunciation_mod.OFF_NOTE
 FILLER_NOTE = "Approximate: transcription can miss filler words."
 
 _WORD_RE = re.compile(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)?")
@@ -380,7 +381,8 @@ def _overall(scores: Scores) -> int:
     return int(round(value))
 
 
-def _assemble_report(analysis: ReportAnalysis, metrics: dict) -> dict:
+def _assemble_report(analysis: ReportAnalysis, metrics: dict, pronunciation: Optional[dict] = None) -> dict:
+    section = pronunciation if isinstance(pronunciation, dict) else pronunciation_mod.off_section()
     overall = _overall(Scores(
         fluency=analysis.scores.fluency,
         vocabulary=analysis.scores.vocabulary,
@@ -397,7 +399,7 @@ def _assemble_report(analysis: ReportAnalysis, metrics: dict) -> dict:
             "grammar": analysis.scores.grammar,
             "communication": analysis.scores.communication,
             "pace": analysis.scores.pace,
-            "pronunciation": None,
+            "pronunciation": section.get("score") if section.get("status") == "ok" else None,
             "overall": overall,
         },
         "estimated_cefr": analysis.estimated_cefr,
@@ -409,11 +411,13 @@ def _assemble_report(analysis: ReportAnalysis, metrics: dict) -> dict:
         "action_plan": [s.model_dump() for s in analysis.action_plan],
         "next_session_focus": analysis.next_session_focus,
         "metrics": metrics,
-        "notes": {"pronunciation": PRONUNCIATION_NOTE, "filler": FILLER_NOTE},
+        "pronunciation": section,
+        "notes": {"pronunciation": section.get("note", PRONUNCIATION_NOTE), "filler": FILLER_NOTE},
     }
 
 
-def _too_short_report(metrics: dict) -> dict:
+def _too_short_report(metrics: dict, pronunciation: Optional[dict] = None) -> dict:
+    section = pronunciation if isinstance(pronunciation, dict) else pronunciation_mod.off_section()
     return {
         "rubric_version": RUBRIC_VERSION,
         "too_short": True,
@@ -451,7 +455,8 @@ def _too_short_report(metrics: dict) -> dict:
         ],
         "next_session_focus": "Speak for at least 30 seconds at a time so the coach can score you.",
         "metrics": metrics,
-        "notes": {"pronunciation": PRONUNCIATION_NOTE, "filler": FILLER_NOTE},
+        "pronunciation": section,
+        "notes": {"pronunciation": section.get("note", PRONUNCIATION_NOTE), "filler": FILLER_NOTE},
     }
 
 
@@ -547,6 +552,8 @@ async def run_report_pipeline(
     user_id: uuid.UUID,
     session_id: uuid.UUID,
     session_factory: Any,
+    audio_pcm: Optional[bytes] = None,
+    audio_offset_ms: int = 0,
 ) -> str:
     """Generate and store the report. Returns ``"ready"`` or ``"failed"``.
 
@@ -556,14 +563,14 @@ async def run_report_pipeline(
     """
     api_key, model, timeout_s = _llm_config()
 
-    # 1. Mark pending so the UI can poll immediately.
+    # 1. Mark pending so the UI can poll immediately. The old result is kept until the new
+    #    one replaces it, so a retry can still reuse the pronunciation score (audio is gone).
     try:
         async with session_factory() as db:
-            await upsert_report(
+            await mark_report_pending(
                 db,
                 user_id=user_id,
                 session_id=session_id,
-                status="pending",
                 rubric_version=RUBRIC_VERSION,
             )
             await db.commit()
@@ -572,6 +579,7 @@ async def run_report_pipeline(
         return "failed"
 
     # 2. Load inputs in one short session.
+    existing_report: Optional[dict] = None
     try:
         async with session_factory() as db:
             session = await get_session(db, user_id=user_id, session_id=session_id)
@@ -581,19 +589,57 @@ async def run_report_pipeline(
             turns = await get_turns(db, user_id=user_id, session_id=session_id)
             profile = await get_profile(db, user_id=user_id)
             session_duration = session.duration_s
+            previous_row = await get_report(db, user_id=user_id, session_id=session_id)
+            if previous_row is not None and isinstance(previous_row.report_json, dict):
+                existing_report = previous_row.report_json
     except Exception as exc:  # noqa: BLE001
         logger.error("Could not load report inputs (session=%s): %s", session_id, type(exc).__name__)
         await _store_failure(session_factory, user_id, session_id, "Could not load the transcript.")
         return "failed"
 
     metrics = compute_metrics(turns, session_duration)
+    consent = bool(getattr(profile, "pronunciation_consent", False))
+    existing_section = existing_report.get("pronunciation") if existing_report else None
+    # A rebuilt report keeps the pronunciation score it already had: the audio is deleted.
+    pron_section: Optional[dict] = (
+        existing_section
+        if isinstance(existing_section, dict) and existing_section.get("status") == "ok"
+        else None
+    )
 
     # 3. Too short: no LLM spend, guidance instead.
     if metrics["user_word_count"] < MIN_WORDS_FOR_LLM:
+        if pron_section is None:
+            pron_section = (
+                {"status": "skipped", "score": None, "note": pronunciation_mod.FEW_WORDS_NOTE, "words_to_practice": []}
+                if consent else pronunciation_mod.off_section()
+            )
         return await _store(
             session_factory, user_id, session_id, "ready",
-            metrics=metrics, report=_too_short_report(metrics),
+            metrics=metrics, report=_too_short_report(metrics, pron_section),
         )
+
+    # 3b. Pronunciation (Step 12): score the in-memory audio, then drop it.
+    if pron_section is None:
+        if not consent:
+            pron_section = pronunciation_mod.off_section()
+        elif audio_pcm:
+            try:
+                pron_section = await asyncio.to_thread(
+                    pronunciation_mod.assess_session, audio_pcm, turns, offset_ms=audio_offset_ms
+                )
+            except Exception as exc:  # noqa: BLE001 - a score must never fail the report
+                logger.error("Pronunciation step failed (session=%s): %s", session_id, type(exc).__name__)
+                pron_section = {
+                    "status": "failed", "score": None,
+                    "note": pronunciation_mod.FAILED_NOTE, "words_to_practice": [],
+                }
+        else:
+            pron_section = {
+                "status": "unavailable", "score": None,
+                "note": pronunciation_mod.NO_AUDIO_NOTE, "words_to_practice": [],
+            }
+    audio_pcm = None  # release the in-memory audio copy as soon as the score exists
 
     if not api_key or not model:
         logger.error("Report generation is not configured (GEMINI_API_KEY / REPORT_MODEL)")
@@ -633,7 +679,7 @@ async def run_report_pipeline(
 
     return await _store(
         session_factory, user_id, session_id, "ready",
-        metrics=metrics, report=_assemble_report(analysis, metrics),
+        metrics=metrics, report=_assemble_report(analysis, metrics, pron_section),
     )
 
 

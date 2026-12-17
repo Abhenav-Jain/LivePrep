@@ -4,6 +4,7 @@ import datetime
 from typing import Optional
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy import (
+    Boolean,
     JSON,
     String,
     Text,
@@ -64,6 +65,8 @@ class Profile(Base):
     level: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     native_language: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     correction_style: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    # Step 12: pronunciation check is opt-in; the default is off. Audio itself is never stored.
+    pronunciation_consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.datetime.now(datetime.timezone.utc)
     )

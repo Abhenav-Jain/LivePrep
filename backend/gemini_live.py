@@ -95,6 +95,7 @@ class GeminiLiveBridge:
         user_id: Optional[str] = None,
         on_turn: Optional[Callable[[Turn], Awaitable[None]]] = None,
         assembler: Optional[TurnAssembler] = None,
+        on_audio: Optional[Callable[[bytes], None]] = None,
     ):
         self.api_key = api_key
         self.model = model
@@ -102,6 +103,9 @@ class GeminiLiveBridge:
         self.session_id = session_id
         self.user_id = user_id
         self.client = genai.Client(api_key=api_key)
+        # Optional in-memory copy of the user's microphone audio (pronunciation check only;
+        # set by the server when the user opted in). Never written to disk.
+        self._on_audio = on_audio
         self.active_tool_tasks: dict[str, asyncio.Task] = {}
         self.resume_handle: Optional[str] = None
         self._session_closed = False
@@ -309,6 +313,15 @@ class GeminiLiveBridge:
                     "message": "Live Session Active!",
                 })
 
+    def _record_user_audio(self, payload: bytes) -> None:
+        """Hand one microphone chunk to the optional audio sink; never breaks the call."""
+        if self._on_audio is None or not payload:
+            return
+        try:
+            self._on_audio(payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Audio copy failed: %s", type(exc).__name__)
+
     async def _client_to_gemini(self, session, ws_receive, last_audio_activity: list):
         """Streams audio, video frames, and text from the client to Gemini."""
         MAX_BINARY_FRAME_SIZE = 64 * 1024       # 64 KB
@@ -349,6 +362,7 @@ class GeminiLiveBridge:
                         if rms >= self.silence_rms_threshold:
                             last_audio_activity[0] = time.monotonic()
 
+                        self._record_user_audio(payload)
                         await session.send_realtime_input(
                             audio=types.Blob(data=payload, mime_type="audio/pcm;rate=16000")
                         )
@@ -390,6 +404,7 @@ class GeminiLiveBridge:
                     if rms >= self.silence_rms_threshold:
                         last_audio_activity[0] = time.monotonic()
 
+                    self._record_user_audio(audio_bytes)
                     await session.send_realtime_input(
                         audio=types.Blob(data=audio_bytes, mime_type="audio/pcm;rate=16000")
                     )

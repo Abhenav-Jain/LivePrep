@@ -17,6 +17,11 @@ services:
       # Text model for post-session reports (for example gemini-2.5-flash).
       - key: REPORT_MODEL
         sync: false
+      # Pronunciation check (optional). Without these, the report card says the check is off.
+      - key: AZURE_SPEECH_KEY
+        sync: false
+      - key: AZURE_SPEECH_REGION
+        sync: false
       - key: MAX_CONCURRENT_SESSIONS
         value: "3"
       # Practice minutes per user per UTC day (0 disables the limit).

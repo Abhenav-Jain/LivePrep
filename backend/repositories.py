@@ -128,11 +128,12 @@ async def upsert_profile(
             target_role=data.get("target_role"),
             level=data.get("level"),
             native_language=data.get("native_language"),
-            correction_style=data.get("correction_style"),
+                            correction_style=data.get("correction_style"),
+                pronunciation_consent=bool(data.get("pronunciation_consent", False)),
         )
         db.add(profile)
     else:
-        for field in ("display_name", "goal", "target_role", "level", "native_language", "correction_style"):
+        for field in ("display_name", "goal", "target_role", "level", "native_language", "correction_style", "pronunciation_consent"):
             if field in data:
                 setattr(profile, field, data[field])
 
@@ -266,6 +267,32 @@ async def upsert_report(
     row.report_json = report
     row.error = error
     row.updated_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.flush()
+    return row
+
+
+async def mark_report_pending(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    rubric_version: Optional[str] = None,
+) -> Report:
+    """Mark a report pending without clearing the stored result.
+
+    A retry needs the previous ``report_json`` (for example the pronunciation score, whose
+    audio is already deleted) until the new result replaces it.
+    """
+    row = await get_report(db, user_id=user_id, session_id=session_id)
+    if row is None:
+        row = Report(
+            session_id=session_id, user_id=user_id, status="pending", rubric_version=rubric_version
+        )
+        db.add(row)
+    else:
+        row.status = "pending"
+        row.rubric_version = rubric_version
+        row.error = None
+        row.updated_at = datetime.datetime.now(datetime.timezone.utc)
     await db.flush()
     return row
 

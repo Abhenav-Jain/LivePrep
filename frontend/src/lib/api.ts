@@ -81,6 +81,24 @@ export interface MeResponse {
   user_id: string;
   email: string | null;
   usage: PracticeUsage;
+  profile?: { pronunciation_consent?: boolean } | null;
+}
+
+export interface PronunciationConsentResponse {
+  pronunciation_consent: boolean;
+  /** False when the server has no Azure Speech key yet. */
+  configured: boolean;
+}
+
+/** Turns the pronunciation check on or off for future calls. Audio is never stored. */
+export async function setPronunciationConsent(enabled: boolean): Promise<PronunciationConsentResponse> {
+  const res = await authFetch('/api/me/pronunciation', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new ApiError(res.status, `Failed to save pronunciation setting (${res.status})`);
+  return res.json();
 }
 
 /** Today's practice allowance of the signed-in user (the source of the usage timer). */
@@ -199,10 +217,24 @@ export interface ActionStep {
   daily_exercise: string;
 }
 
+export interface PronunciationWord {
+  word: string;
+  score: number;
+  tip: string;
+}
+
+export interface ReportPronunciation {
+  status: 'ok' | 'off' | 'unavailable' | 'skipped' | 'failed';
+  score: number | null;
+  note?: string;
+  words_to_practice?: PronunciationWord[];
+}
+
 export interface ReportAnalysis {
   rubric_version: string;
   too_short: boolean;
   scores: ReportScores | null;
+  pronunciation?: ReportPronunciation | null;
   estimated_cefr: string | null;
   summary: string;
   strengths: string[];
